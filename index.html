@@ -1,0 +1,1224 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Orrery 5</title>
+<!--
+  Orrery 5 (OLED Quiet v5): a lifelike solar-system Home screen for a rooted LG
+  OLED, run by Glasshouse's custom launcher slot (Home tab > Custom). Upload it
+  as a .zip of index.html, tex/, stars.bin and CREDITS.txt (tools/make_zip.py).
+
+  What it draws
+  - The planets where they really are today: heliocentric longitudes from JPL's
+    "Approximate Positions of the Planets" (Standish, valid 1800-2050); 0 deg
+    (the March equinox direction) points right. Distances and sizes are not to
+    scale. The Moon uses a simple mean-longitude formula.
+  - Real surfaces: NASA and Solar System Scope maps (see CREDITS.txt), lit from
+    the Sun in linear light, so every planet shows its true phase. Earth has
+    clouds, ocean glint and city lights on its night side. Saturn's rings use a
+    real radial profile and cast and receive shadows. Spin axes point where the
+    real poles point (Saturn's is turned so the rings stay open to the camera).
+  - The real sky behind: about 21,000 stars to magnitude 8.6 from the AT-HYG
+    catalogue (some 7,000 on screen at a time), as seen from where the camera
+    sits. It looks toward Orion: the Belt is beside the Sun, Sirius lower left.
+  - Inputs first (big cards), apps behind one Apps card, readouts in one strip
+    along the bottom (from Glasshouse's /api/stats, read on the TV itself).
+
+  Sharpness: LG draws every app and menu on a 1920x1080 layer and stretches it
+  to the 4K panel (only video is true 4K). So the sky is drawn with exactly one
+  canvas pixel per pixel of that layer, anti-aliased in linear light, and no
+  detail is finer than the layer can show. The blue remote button switches to a
+  3840x2160 canvas until the page reloads: a test, since this TV shrinks it back.
+
+  Burn-in care: the camera drifts, the whole scene shifts a few pixels each
+  minute, and everything stops (canvas let go at once, textures after five
+  minutes) while an app or input covers Home.
+  ES5 and no flex gap or custom properties, so check-es5.py passes it.
+-->
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%;background:#000;color:#EDF2F7;overflow:hidden;
+  font-family:"Museo Sans","LG Display","LG Smart UI","Helvetica Neue",Arial,sans-serif}
+
+/* ---- sky ---- */
+#scene{position:absolute;left:0;top:0;width:100%;height:100%;transition:transform 1.5s ease}
+#names{position:absolute;left:0;top:0;width:100%;height:100%}
+#sky{position:absolute;left:0;top:0;width:100%;height:100%;display:block}
+#sky.px{image-rendering:pixelated}
+.pname{position:absolute;left:0;top:0;font-size:1.25vh;letter-spacing:0.32vh;text-transform:uppercase;color:#75828F;
+  white-space:nowrap;will-change:transform;opacity:0}
+.pname span{display:block;position:relative;left:-50%}
+.pname.earth{color:#8EB8F0}
+
+/* ---- clock ---- */
+#time{position:absolute;top:6vh;left:5.5vw}
+#clock{font-size:10.5vh;font-weight:100;line-height:1;letter-spacing:-0.25vh;color:#F4F7FB}
+#date{font-size:2.1vh;font-weight:300;color:#9AA6B5;margin-top:0.7vh;padding-left:0.4vh;letter-spacing:0.15vh}
+
+/* ---- launcher ---- */
+#bottom{position:absolute;left:5.5vw;right:5.5vw;bottom:4vh}
+#lrow{overflow:hidden;margin-bottom:1vh}
+.label{float:left;font-size:1.45vh;font-weight:500;letter-spacing:0.45vh;text-transform:uppercase;color:#6E7A88}
+#lg{float:right;font-size:1.4vh;color:#55606C;letter-spacing:0.1vh}
+#cards{white-space:nowrap;padding:0.9vh 0 0.9vh 0.9vh;margin:0 0 1.3vh -0.9vh;transition:transform 220ms ease}
+.card{display:inline-block;vertical-align:top;width:24vh;height:11.5vh;margin-right:2vh;border-radius:2vh;
+  background:rgba(8,11,16,0.86);border:0.22vh solid #1B232E;position:relative;white-space:normal;
+  transition:transform 180ms ease,border-color 180ms ease,box-shadow 180ms ease,background 180ms ease}
+.card svg{position:absolute;left:1.9vh;top:1.6vh;width:3.8vh;height:3.8vh;color:#8D9AAA}
+.card .ct{position:absolute;left:1.9vh;right:1.6vh;bottom:3.5vh;font-size:2.1vh;font-weight:300;color:#E6ECF3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card .cs{position:absolute;left:1.9vh;bottom:1.5vh;font-size:1.25vh;letter-spacing:0.25vh;text-transform:uppercase;color:#606C7A}
+.card.small{width:12.5vh}
+.card.focus{transform:scale(1.07);background:rgba(16,24,36,0.97);border-color:#9CC7FF;box-shadow:0 0 2.6vh 0.3vh rgba(120,175,255,0.33)}
+.card.focus svg{color:#CFE3FF}
+
+/* ---- readout strip ---- */
+#strip{display:table;width:100%;border-top:1px solid rgba(120,140,170,0.16)}
+.cell{display:table-cell;vertical-align:top;padding:1.3vh 1.4vh 0 0;white-space:nowrap}
+.cell.g{border-left:1px solid rgba(120,140,170,0.16);padding-left:1.6vh}
+.cl{font-size:1.15vh;letter-spacing:0.22vh;text-transform:uppercase;color:#5E6875;line-height:1.6vh}
+.cl b{color:#7FA6D8;font-weight:500}
+.cv{font-size:1.9vh;font-weight:300;color:#C9D4E0;line-height:2.7vh;max-width:22vh;overflow:hidden;text-overflow:ellipsis}
+.cv small{font-size:1.25vh;color:#76818E;margin-left:0.35vh}
+.bar{height:0.35vh;background:rgba(120,140,170,0.18);border-radius:0.2vh;margin-top:0.25vh;overflow:hidden;width:9vh}
+.bar i{display:block;height:100%;background:#6FA3E8;border-radius:0.2vh;width:0}
+
+#more{position:absolute;left:0;top:0;right:0;bottom:0;background:rgba(0,0,0,0.94);display:none;padding:9vh 5.5vw}
+#more.open{display:block}
+#more h1{font-size:3.4vh;font-weight:200;letter-spacing:0.4vh;margin-bottom:4vh;color:#C9D4E0}
+.tile{display:inline-block;vertical-align:top;width:16vh;height:16vh;margin:0 2.6vh 2.6vh 0;border-radius:2.2vh;
+  background:#0B0F15;border:0.25vh solid #1A212B;position:relative}
+.tile img{position:absolute;left:50%;top:50%;width:9vh;height:9vh;margin:-4.5vh 0 0 -4.5vh;object-fit:contain}
+.tile .initial{position:absolute;left:0;right:0;top:50%;margin-top:-3vh;text-align:center;font-size:5vh;font-weight:200;color:#B8C4D2}
+.tile.focus{background:#121A26;border-color:#9CC7FF;box-shadow:0 0 2.6vh 0.3vh rgba(120,175,255,0.33)}
+#moreName{font-size:2.6vh;font-weight:300;color:#C9D4E0;margin-top:1vh}
+#msg{position:absolute;right:5.5vw;bottom:1.2vh;font-size:1.5vh;color:#9CC7FF}
+</style>
+</head>
+<body>
+<canvas id="sky"></canvas>
+<div id="names"></div>
+<div id="scene">
+  <div id="time"><div id="clock"></div><div id="date"></div></div>
+
+  <div id="bottom">
+    <div id="lrow"><div class="label">Inputs</div><div id="lg">Hold Home for LG Home</div></div>
+    <div id="cards"></div>
+    <div id="strip">
+      <div class="cell"><div class="cl"><b>TV</b> up</div><div class="cv" id="vUp">-</div></div>
+      <div class="cell g"><div class="cl"><b>OLED</b> panel use</div><div class="cv" id="vHours">-</div></div>
+      <div class="cell"><div class="cl">Pixel care</div><div class="cv" id="vComp">-</div><div class="bar"><i id="bComp"></i></div></div>
+      <div class="cell"><div class="cl">Pixel refresher</div><div class="cv" id="vRef">-</div><div class="bar"><i id="bRef"></i></div></div>
+      <div class="cell"><div class="cl">Screen shift</div><div class="cv" id="vShift">-</div></div>
+      <div class="cell g"><div class="cl"><b>Picture</b> mode</div><div class="cv" id="vMode">-</div></div>
+      <div class="cell"><div class="cl">Range</div><div class="cv" id="vRange">-</div></div>
+      <div class="cell"><div class="cl">Colour</div><div class="cv" id="vColour">-</div></div>
+      <div class="cell"><div class="cl">Signal</div><div class="cv" id="vSignal">-</div></div>
+      <div class="cell g"><div class="cl"><b>Remote</b></div><div class="cv" id="vRemote">-</div><div class="bar"><i id="bBatt"></i></div></div>
+      <div class="cell"><div class="cl">Sound</div><div class="cv" id="vSound">-</div></div>
+    </div>
+  </div>
+  <div id="msg"></div>
+</div>
+<div id="more"><h1>Apps</h1><div id="moreGrid"></div><div id="moreName"></div></div>
+<script>
+(function () {
+  var DAYS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+  var MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+  var cards = [], apps = [], pos = 0, appPos = 0, appsOpen = false;
+  var clockTimer = null, statsTimer = null, skyTimer = null, msgTimer = null, shiftStep = 0;
+  var PI = Math.PI, RAD = PI / 180, TAU = PI * 2;
+
+  function $(id) { return document.getElementById(id); }
+  function say(t, hold) {
+    $('msg').textContent = t || '';
+    clearTimeout(msgTimer); msgTimer = null;
+    if (t && hold) msgTimer = setTimeout(function () { $('msg').textContent = ''; }, hold);
+  }
+  function pad(n) { return ('0' + n).slice(-2); }
+  function fmt(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+  // ================================================================ planets
+  // [a, e, L, longPeri, da, de, dL, dPeri] per Julian century (JPL Table 1).
+  var EL = {
+    Mercury: [0.38709927, 0.20563593, 252.25032350, 77.45779628, 0.00000037, 0.00001906, 149472.67411175, 0.16047689],
+    Venus:   [0.72333566, 0.00677672, 181.97909950, 131.60246718, 0.00000390, -0.00004107, 58517.81538729, 0.00268329],
+    Earth:   [1.00000261, 0.01671123, 100.46457166, 102.93768193, 0.00000562, -0.00004392, 35999.37244981, 0.32327364],
+    Mars:    [1.52371034, 0.09339410, -4.55343205, -23.94362959, 0.00001847, 0.00007882, 19140.30268499, 0.44441088],
+    Jupiter: [5.20288700, 0.04838624, 34.39644051, 14.72847983, -0.00011607, -0.00013253, 3034.74612775, 0.21252668],
+    Saturn:  [9.53667594, 0.05386179, 49.95424423, 92.59887831, -0.00125060, -0.00050991, 1222.49362201, -0.41897216],
+    Uranus:  [19.18916464, 0.04725744, 313.23810451, 170.95427630, -0.00196176, -0.00004397, 428.48202785, 0.40805281],
+    Neptune: [30.06992276, 0.00859048, -55.12002969, 44.96476227, 0.00026291, 0.00005105, 218.45945325, -0.32241464]
+  };
+  function helioLon(p, date) {
+    var T = (date.getTime() / 86400000 + 2440587.5 - 2451545.0) / 36525;
+    var e = p[1] + p[5] * T, L = p[2] + p[6] * T, w = p[3] + p[7] * T;
+    var Mr = (((L - w) % 360 + 540) % 360 - 180) * Math.PI / 180, E = Mr + e * Math.sin(Mr), i;
+    for (i = 0; i < 8; i++) E = E - (E - e * Math.sin(E) - Mr) / (1 - e * Math.cos(E));
+    var nu = 2 * Math.atan2(Math.sqrt(1 + e) * Math.sin(E / 2), Math.sqrt(1 - e) * Math.cos(E / 2));
+    return ((nu * 180 / Math.PI + w) % 360 + 360) % 360;
+  }
+  function moonLon(date) {
+    var d = date.getTime() / 86400000 + 2440587.5 - 2451545.0;
+    var M = (134.963 + 13.064993 * d) * Math.PI / 180;
+    return ((218.316 + 13.176396 * d + 6.289 * Math.sin(M)) % 360 + 360) % 360;
+  }
+
+  // The scene's frame: x to the March equinox, y to ecliptic longitude 90, z to ecliptic north.
+  var EPS = 23.4392911 * RAD;
+  function eqToEcl(raDeg, decDeg) {   // J2000 right ascension and declination -> unit vector in that frame
+    var a = raDeg * RAD, d = decDeg * RAD;
+    var x = Math.cos(d) * Math.cos(a), y = Math.cos(d) * Math.sin(a), z = Math.sin(d);
+    return [x, y * Math.cos(EPS) + z * Math.sin(EPS), -y * Math.sin(EPS) + z * Math.cos(EPS)];
+  }
+
+  // Display table. orbit: share of the outer radius; size: radius as a share of screen height;
+  // pole: right ascension and declination of the north pole (IAU), or axis: [tilt from ecliptic north,
+  // direction it leans] where the real direction is not used; spin: seconds per turn on screen (minus =
+  // backwards); mat: [flat-disc look for airless bodies, terminator softness, limb darkening, exposure];
+  // atmo: r, g, b (linear light), strength; halo: how fast the glow outside the limb falls off.
+  var BODIES = [
+    { name: 'Sun',     orbit: 0,     size: 0.054,  pole: [286.13, 63.87],  spin: 640, kind: 'sun' },
+    { name: 'Mercury', orbit: 0.210, size: 0.0125, pole: [281.01, 61.41],  spin: 380, mat: [0.7, 0.0, 0.0, 1.9],  atmo: [0, 0, 0, 0], halo: 30 },
+    { name: 'Venus',   orbit: 0.295, size: 0.0205, pole: [272.76, 67.16],  spin: -520, mat: [0.0, 0.22, 0.25, 1.05], atmo: [1.0, 0.82, 0.50, 0.55], halo: 22 },
+    { name: 'Earth',   orbit: 0.385, size: 0.0215, pole: [0, 90],          spin: 170, kind: 'earth', mat: [0.0, 0.10, 0.0, 1.35], atmo: [0.22, 0.48, 1.0, 1.0], halo: 22 },
+    { name: 'Mars',    orbit: 0.470, size: 0.0165, pole: [317.27, 54.43],  spin: 180, mat: [0.3, 0.05, 0.10, 1.25], atmo: [1.0, 0.55, 0.36, 0.22], halo: 40 },
+    { name: 'Jupiter', orbit: 0.620, size: 0.051,  pole: [268.06, 64.50],  spin: 130, mat: [0.0, 0.08, 0.50, 1.25], atmo: [1.0, 0.86, 0.68, 0.08], halo: 44 },
+    { name: 'Saturn',  orbit: 0.760, size: 0.042,  axis: [26.73, 180],     spin: 140, kind: 'saturn', mat: [0.0, 0.08, 0.45, 1.2], atmo: [1.0, 0.88, 0.66, 0.08], halo: 44 },
+    { name: 'Uranus',  orbit: 0.880, size: 0.029,  pole: [257.31, -15.18], spin: -210, mat: [0.0, 0.12, 0.50, 1.15], atmo: [0.55, 0.88, 1.0, 0.25], halo: 32 },
+    { name: 'Neptune', orbit: 0.975, size: 0.028,  pole: [299.36, 43.46],  spin: 190, mat: [0.0, 0.12, 0.50, 1.3],  atmo: [0.30, 0.48, 1.0, 0.30], halo: 32 },
+    { name: 'Moon',    orbit: 0,     size: 0.0062, pole: [270.0, 66.54],   spin: 900, mat: [0.7, 0.0, 0.0, 1.9],  atmo: [0, 0, 0, 0], halo: 30 }
+  ];
+  var ORBIT_R = 0.68;      // outer orbit radius, as a share of screen height
+  var CAM_D = 5.0;         // camera distance in outer-orbit radii (perspective strength)
+  var MOON_R = 0.040;      // Moon's orbit radius on screen, share of height
+  var RING0 = 1.150, RING_SPAN = 1.187;   // the ring strip runs from 1.150 to 2.337 Saturn radii
+  var RING_EXT = 2.42;     // Saturn's quad, in planet radii
+  var F_SKY = 1.296;       // focal length of the sky, in screen heights (about 69 degrees across)
+  var STAR_SIG = 0.62;     // smallest star, as a Gaussian sigma in pixels of the TV's 1080p layer
+  var STAR_REF = 2.9;      // magnitude at which a star of that size reaches full brightness
+  var MAG_LIMIT = 8.6;     // faintest star drawn
+  var LINE_SIG = 0.85;     // orbit line core, sigma in layer pixels
+  var AMBIENT = 0.004;     // fill light on the night side of the planets (linear light): just enough to see the globe
+  var lon = {}, moonAngle = 0;
+
+  function placePlanets() {
+    var now = new Date(), i, b;
+    for (i = 0; i < BODIES.length; i++) {
+      b = BODIES[i];
+      if (EL[b.name]) lon[b.name] = helioLon(EL[b.name], now) * RAD;
+    }
+    moonAngle = moonLon(now) * RAD;
+  }
+
+  // ================================================================ fallback surfaces
+  // Used only if a texture file is missing (for example when this page is uploaded on its
+  // own): simple surfaces made in code, so the planets still show.
+  var PERM = new Uint8Array(512);
+  var seed = 20261208;
+  function rnd() { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }
+  (function () {
+    var p = [], i, j, t;
+    for (i = 0; i < 256; i++) p[i] = i;
+    for (i = 255; i > 0; i--) { j = Math.floor(rnd() * (i + 1)); t = p[i]; p[i] = p[j]; p[j] = t; }
+    for (i = 0; i < 512; i++) PERM[i] = p[i & 255];
+  })();
+  function n3(x, y, z) {
+    var X = Math.floor(x), Y = Math.floor(y), Z = Math.floor(z);
+    x -= X; y -= Y; z -= Z; X &= 255; Y &= 255; Z &= 255;
+    var u = x * x * (3 - 2 * x), v = y * y * (3 - 2 * y), w = z * z * (3 - 2 * z);
+    var A = PERM[X] + Y, B = PERM[X + 1] + Y;
+    var AA = PERM[A] + Z, AB = PERM[A + 1] + Z, BA = PERM[B] + Z, BB = PERM[B + 1] + Z;
+    var a = PERM[AA], b = PERM[BA], c = PERM[AB], d = PERM[BB];
+    var e = PERM[AA + 1], f = PERM[BA + 1], g = PERM[AB + 1], h = PERM[BB + 1];
+    var lo = a + (b - a) * u, hi = c + (d - c) * u, k1 = lo + (hi - lo) * v;
+    lo = e + (f - e) * u; hi = g + (h - g) * u;
+    var k2 = lo + (hi - lo) * v;
+    return (k1 + (k2 - k1) * w) / 255;
+  }
+  function fb(x, y, z, oct) {
+    var a = 0.5, s = 0, n = 0, i;
+    for (i = 0; i < oct; i++) { s += a * n3(x, y, z); n += a; a *= 0.5; x = x * 2.03 + 11.7; y = y * 2.03 + 5.3; z = z * 2.03 + 7.1; }
+    s = (s / n - 0.5) * 2.1 + 0.5;
+    return s < 0 ? 0 : (s > 1 ? 1 : s);
+  }
+  function sst(a, b, x) { var t = (x - a) / (b - a); t = t < 0 ? 0 : (t > 1 ? 1 : t); return t * t * (3 - 2 * t); }
+  function mix3(o, a, b, t) { o[0] = a[0] + (b[0] - a[0]) * t; o[1] = a[1] + (b[1] - a[1]) * t; o[2] = a[2] + (b[2] - a[2]) * t; }
+  function mul3(o, k) { o[0] *= k; o[1] *= k; o[2] *= k; }
+  function bands(base, dark, x, y, z, lat, o, freq, turb) {
+    var l = lat + (fb(x * 2.6, y * 2.6, z * 2.6, 3) - 0.5) * turb;
+    mix3(o, base, dark, 0.5 + 0.5 * Math.sin(l * freq + 0.6) * Math.cos(l * freq * 0.4));
+    mul3(o, 0.90 + 0.18 * fb(x * 2.3, y * 40, z * 2.3, 3));
+  }
+  var SURF = {
+    Sun: function (x, y, z, lat, ln, o) { var k = 0.62 + 0.5 * fb(x * 24, y * 24, z * 24, 3); o[0] = k; o[1] = 0.62 * k; o[2] = 0.22 * k; },
+    Mercury: function (x, y, z, lat, ln, o) { var k = 0.35 + 0.4 * fb(x * 3, y * 3, z * 3, 5); o[0] = 0.66 * k; o[1] = 0.62 * k; o[2] = 0.58 * k; },
+    Venus: function (x, y, z, lat, ln, o) { mix3(o, [0.80, 0.64, 0.40], [0.98, 0.93, 0.78], fb(x * 2, y * 5.5, z * 2, 4)); },
+    Earth: function (x, y, z, lat, ln, o) {
+      var land = sst(0.52, 0.60, fb(x * 1.7, y * 1.7, z * 1.7, 5));
+      mix3(o, [0.02, 0.08, 0.26], [0.16, 0.34, 0.12], land);
+      mix3(o, o, [0.93, 0.95, 0.97], sst(68, 76, Math.abs(lat)));
+    },
+    Moon: function (x, y, z, lat, ln, o) { var k = 0.45 + 0.4 * fb(x * 2, y * 2, z * 2, 5); o[0] = 0.78 * k; o[1] = 0.77 * k; o[2] = 0.74 * k; },
+    Mars: function (x, y, z, lat, ln, o) {
+      mix3(o, [0.82, 0.46, 0.26], [0.40, 0.21, 0.14], sst(0.50, 0.68, fb(x * 2.1, y * 2.1, z * 2.1, 5)));
+      mix3(o, o, [0.96, 0.94, 0.91], sst(76, 82, Math.abs(lat)));
+    },
+    Jupiter: function (x, y, z, lat, ln, o) { bands([0.94, 0.89, 0.79], [0.60, 0.37, 0.23], x, y, z, lat, o, 0.21, 7); },
+    Saturn: function (x, y, z, lat, ln, o) { bands([0.93, 0.84, 0.63], [0.74, 0.61, 0.41], x, y, z, lat, o, 0.17, 4); },
+    Uranus: function (x, y, z, lat, ln, o) { bands([0.56, 0.82, 0.86], [0.66, 0.89, 0.91], x, y, z, lat, o, 0.10, 1); },
+    Neptune: function (x, y, z, lat, ln, o) { bands([0.13, 0.27, 0.78], [0.27, 0.46, 0.94], x, y, z, lat, o, 0.14, 5); }
+  };
+  function bakeSurface(name) {
+    var w = 256, h = 128, px = new Uint8Array(w * h * 4), fn = SURF[name], o = [0, 0, 0];
+    var i, j, lat, ln, cl, sl, k = 0, c, v;
+    for (j = 0; j < h; j++) {
+      lat = ((j + 0.5) / h - 0.5) * PI; cl = Math.cos(lat); sl = Math.sin(lat);
+      for (i = 0; i < w; i++) {
+        ln = ((i + 0.5) / w - 0.5) * TAU;
+        fn(cl * Math.cos(ln), sl, cl * Math.sin(ln), lat / RAD, ln / RAD, o);
+        for (c = 0; c < 3; c++) { v = o[c] * 255; px[k++] = v > 255 ? 255 : (v < 0 ? 0 : v); }
+        px[k++] = 255;
+      }
+    }
+    return { w: w, h: h, px: px };
+  }
+  function bakeRings() {
+    var w = 512, px = new Uint8Array(w * 4), i, rho, a, c, n;
+    for (i = 0; i < w; i++) {
+      rho = RING0 + (i + 0.5) / w * RING_SPAN;
+      n = fb(i * 0.08, 3.3, 1.7, 3); c = 0.78 + 0.3 * fb(i * 0.2, 8.1, 2.2, 3);
+      if (rho < 1.24 || rho > 2.27) a = 0;
+      else if (rho < 1.53) a = 0.10 + 0.22 * sst(1.24, 1.53, rho) * n;
+      else if (rho < 1.95) a = 0.72 + 0.26 * n;
+      else if (rho < 2.03) a = 0.05;
+      else a = 0.52 + 0.2 * n;
+      px[i * 4] = Math.min(255, 236 * c); px[i * 4 + 1] = Math.min(255, 214 * c); px[i * 4 + 2] = Math.min(255, 170 * c);
+      px[i * 4 + 3] = a * 255;
+    }
+    return { w: w, h: 1, px: px };
+  }
+
+  // ================================================================ WebGL
+  var canvas = $('sky'), gl = null, glOK = false, glGen = 0, aniso = null, anisoMax = 0, pointMax = 64;
+  var P = {}, bufQuad = null, bufStar = null, bufOrbit = null, starCount = 0, orbitVerts = 0, starSrc = 'none', starBusy = false;
+  var tex = {}, fadeIn = {}, texQueue = [], texBusy = false, texReady = false, texFallback = 0, texGen = 0, texBlack = null, dropTimer = null;
+  var mode = 'safe', scale = 1, CW = 0, CH = 0, UPX = 1;   // UPX: canvas pixels per pixel of the TV's 1080p layer
+  var running = false, frozen = false, rafId = 0, tAnim = 0, lastNow = 0, lastDraw = 0;
+  var perf = { n: 0, sum: 0, slow: 0, fps: 0, dps: 0, draw: 0, drawN: 0, drawSum: 0, draws: 0, gpu: 0 };
+  var diag = {}, sky = [0, 0, 0, 0], shiftX = 0, shiftY = 0, shiftCX = 0, shiftCY = 0;
+
+  var FS_HEAD = '#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n';
+  // Every shader works in linear light and writes sqrt(light): edges and thin lines then fade the
+  // way real light does, which is what keeps them from looking stepped.
+  var DITHER = 'float dth(){ return fract(52.9829189*fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5; }';
+
+  var VS_STAR = [
+    'attribute vec4 aS; attribute vec4 aK;',          // aS: direction xyz, magnitude; aK: colour rgb, seed
+    'uniform vec4 uCam; uniform vec2 uC; uniform vec2 uRes; uniform float uF; uniform float uT; uniform vec3 uStar;',
+    'varying vec3 vCol; varying vec4 vP;',
+    'void main(){',
+    '  float x1 = aS.x*uCam.x - aS.y*uCam.y, y1 = aS.x*uCam.y + aS.y*uCam.x;',
+    '  float Y = y1*uCam.z + aS.z*uCam.w, W = y1*uCam.w - aS.z*uCam.z;',
+    '  vec2 p = uC + uF*vec2(x1, -Y)/max(W, 0.1);',
+    '  float amp = mix(0.10, 0.5, step(0.93, fract(aK.w*91.7)));',
+    '  float tw = 1.0 - amp*(0.5 + 0.5*sin(uT*(0.5 + 2.0*fract(aK.w*57.3)) + aK.w*81.0));',
+    '  float e = uStar.y*exp2(-1.3288*aS.w)*tw;',       // light, 1 = a full-brightness star of the smallest size
+    '  float sig = uStar.x*pow(max(e, 1.0), 0.3);',     // brighter than that: the star grows instead
+    '  float halo = clamp((e - 1.5)*0.008, 0.0, 0.11);',
+    '  float size = min(uStar.z, ceil(sig*(halo > 0.0 ? 21.0 : 6.6)) + 2.0);',
+    '  float edge = min(min(p.x, uRes.x - p.x), min(p.y, uRes.y - p.y));',
+    '  float vis = clamp(edge/(0.5*size), 0.0, 1.0);',   // a point is dropped whole once its centre leaves the screen: fade it out before that
+    '  gl_PointSize = size;',
+    '  gl_Position = W < 0.15 ? vec4(2.0, 2.0, 2.0, 1.0) : vec4((p/uRes*2.0 - 1.0)*vec2(1.0, -1.0), 0.0, 1.0);',
+    '  vCol = aK.rgb*vis; vP = vec4(sig, min(e, 1.0), halo, size);',
+    '}'].join('\n');
+  var FS_STAR = FS_HEAD + [
+    'varying vec3 vCol; varying vec4 vP;',
+    'void main(){',
+    '  vec2 q = (gl_PointCoord - 0.5)*vP.w;',
+    '  float r2 = dot(q, q);',
+    '  float h = clamp(1.0 - r2/(0.2*vP.w*vP.w), 0.0, 1.0); h *= h;',   // the halo of a bright star: reaches zero, with no slope, inside the point
+    '  float I = vP.y*exp(-r2/(2.0*vP.x*vP.x)) + vP.z*h*h;',
+    '  I *= 1.0 - smoothstep(0.42*vP.w, 0.5*vP.w, sqrt(r2));',
+    '  gl_FragColor = vec4(sqrt(vCol*I), 0.0);',
+    '}'].join('\n');
+
+  var CAM_GLSL = [
+    'uniform vec4 uCam; uniform float uD; uniform vec2 uC; uniform vec2 uRes;',   // uCam: cosAz, sinAz, cosTilt, sinTilt
+    'vec2 proj(vec2 w, out float s){',
+    '  float x1 = w.x*uCam.x - w.y*uCam.y, y1 = w.x*uCam.y + w.y*uCam.x;',
+    '  s = uD/(uD + y1*uCam.w);',
+    '  return uC + vec2(x1, -y1*uCam.z)*s;',
+    '}'].join('\n');
+  var VS_ORBIT = [
+    'attribute vec2 aO;', CAM_GLSL,
+    'uniform float uRad; uniform float uW;',
+    'varying float vD; varying float vAng; varying float vS; varying float vE;',
+    'void main(){',
+    '  float s0; float s1;',
+    '  vec2 p0 = proj(uRad*vec2(cos(aO.x), sin(aO.x)), s0);',
+    '  vec2 p1 = proj(uRad*vec2(cos(aO.x + 0.02), sin(aO.x + 0.02)), s1);',
+    '  vec2 d = normalize(p1 - p0);',
+    '  vec2 p = p0 + vec2(-d.y, d.x)*aO.y*uW;',
+    '  vD = aO.y*uW; vAng = aO.x; vS = s0; vE = aO.y;',
+    '  gl_Position = vec4((p/uRes*2.0 - 1.0)*vec2(1.0, -1.0), 0.0, 1.0);',
+    '}'].join('\n');
+  var FS_ORBIT = FS_HEAD + [
+    'varying float vD; varying float vAng; varying float vS; varying float vE;',
+    'uniform vec3 uCol; uniform vec4 uLine;',          // uLine: base, trail, sigma (px), the planet's longitude
+    'void main(){',
+    '  float k = vD*vD/(2.0*uLine.z*uLine.z);',
+    '  float w = 1.0 - vE*vE;',
+    '  float g = (exp(-k) + 0.13*exp(-k/9.0))*w*w;',     // a soft core with a faint wider glow that ends at the ribbon's edge
+    '  float f = fract((uLine.w - vAng)*0.15915494);',
+    '  float t = 1.0 - f; t = t*t; t = t*t*t;',
+    '  float depth = 0.62 + 0.62*clamp((vS - 0.83)/0.40, 0.0, 1.0);',   // nearer parts of the orbit are brighter
+    '  gl_FragColor = vec4(sqrt(uCol*((uLine.x + uLine.y*t)*g*depth)), 0.0);',
+    '}'].join('\n');
+
+  var VS_QUAD = [
+    'attribute vec2 aQ;',
+    'uniform vec2 uC; uniform vec2 uRes; uniform float uR; uniform float uExt;',
+    'varying vec2 vQ;',
+    'void main(){',
+    '  vQ = aQ*uExt;',
+    '  vec2 p = uC + vec2(aQ.x, -aQ.y)*uR*uExt;',
+    '  gl_Position = vec4((p/uRes*2.0 - 1.0)*vec2(1.0, -1.0), 0.0, 1.0);',
+    '}'].join('\n');
+  var SPHERE = [
+    'varying vec2 vQ;',
+    'uniform sampler2D uTex;',
+    'uniform vec3 uA; uniform vec3 uN; uniform vec3 uB; uniform vec3 uL;',
+    'uniform float uAA; uniform float uFade;',
+    'vec3 tex2(sampler2D t, float u, float v){',        // two lookups, so the map edge never shows as a seam
+    '  vec3 a = texture2D(t, vec2(u, v)).rgb;',
+    '  vec3 b = texture2D(t, vec2(fract(u + 0.5) - 0.5, v)).rgb;',
+    '  return mix(b, a, step(abs(u - 0.5), 0.25));',
+    '}',
+    'vec2 sphUV(vec3 n, vec3 A, vec3 B){',
+    '  vec3 p = vec3(dot(n, A), dot(n, uN), dot(n, B));',
+    '  return vec2(atan(p.z, p.x)*0.15915494 + 0.5, asin(clamp(p.y, -1.0, 1.0))*0.31830989 + 0.5);',
+    '}'].join('\n');
+  var LIGHT = [
+    'uniform vec4 uAtmo; uniform vec4 uMat; uniform float uHalo; uniform float uAmb;',
+    'float lightOn(vec3 n, float z, out float mu0){',
+    '  mu0 = clamp((dot(n, uL) + uMat.y)/(1.0 + uMat.y), 0.0, 1.0);',
+    '  float ls = min(2.0*mu0/(mu0 + max(z, 0.03)), 1.5);',
+    '  return mix(mu0, ls, uMat.x)*(1.0 - uMat.z*(1.0 - sqrt(z)));',
+    '}',
+    'vec3 airIn(float z, float mu0){ return uAtmo.rgb*(uAtmo.a*pow(1.0 - z, 3.0)*mu0*0.5); }',
+    'vec3 airOut(vec2 q, float r){',
+    '  float day = clamp(dot(vec3(q, 0.0), uL)*1.3 + 0.3, 0.0, 1.0);',
+    '  return uAtmo.rgb*(exp(-max(r - 1.0, 0.0)*uHalo)*uAtmo.a*day*0.4);',
+    '}'].join('\n');
+  var GEOM = [
+    '  float r = length(vQ);',
+    '  float cov = 1.0 - smoothstep(1.0 - uAA, 1.0 + uAA, r);',
+    '  vec2 q = vQ/max(r, 1.0);',
+    '  float z = sqrt(max(0.0, 1.0 - dot(q, q)));',
+    '  vec3 n = vec3(q, z);'].join('\n');
+  var FS_BODY = FS_HEAD + [SPHERE, LIGHT,
+    'void main(){', GEOM,
+    '  vec2 uv = sphUV(n, uA, uB);',
+    '  vec3 alb = tex2(uTex, uv.x, uv.y); alb *= alb;',
+    '  float mu0; float lit = lightOn(n, z, mu0);',
+    '  vec3 c = alb*(lit*uMat.w + uAmb) + airIn(z, mu0);',
+    '  vec3 o = c*cov + airOut(q, r)*(1.0 - cov);',
+    '  gl_FragColor = vec4(sqrt(o)*uFade, cov);',
+    '}'].join('\n');
+  var FS_EARTH = FS_HEAD + [SPHERE, LIGHT,
+    'uniform sampler2D uAux; uniform vec2 uEarth;',     // uAux: r night lights, g water, b clouds; uEarth: cloud drift, light gain
+    'void main(){', GEOM,
+    '  vec2 uv = sphUV(n, uA, uB);',
+    '  vec3 alb = tex2(uTex, uv.x, uv.y); alb *= alb;',
+    '  vec3 aux = tex2(uAux, uv.x, uv.y);',
+    '  float cl = smoothstep(0.06, 0.80, tex2(uAux, fract(uv.x + uEarth.x), uv.y).b);',
+    '  float ndl = dot(n, uL);',
+    '  float mu0; float lit = lightOn(n, z, mu0);',
+    '  alb = mix(alb, vec3(0.86, 0.89, 0.93), cl*0.92);',
+    '  vec3 c = alb*(lit*uMat.w + uAmb);',
+    '  vec3 hv = normalize(uL + vec3(0.0, 0.0, 1.0001));',
+    '  c += vec3(1.0, 0.92, 0.78)*(pow(max(dot(n, hv), 0.0), 70.0)*aux.g*(1.0 - cl)*step(0.0, ndl)*0.8);',
+    '  float dark = 1.0 - smoothstep(-0.20, 0.02, ndl);',
+    '  c += vec3(1.0, 0.70, 0.36)*(aux.r*aux.r*dark*(1.0 - 0.8*cl)*uEarth.y);',
+    '  c += airIn(z, mu0);',
+    '  vec3 o = c*cov + airOut(q, r)*(1.0 - cov);',
+    '  gl_FragColor = vec4(sqrt(o)*uFade, cov);',
+    '}'].join('\n');
+  var FS_SATURN = FS_HEAD + [SPHERE, LIGHT,
+    'uniform sampler2D uRingTex;',
+    'vec4 ringS(float rho){',
+    '  float t = (rho - ' + RING0.toFixed(3) + ')/' + RING_SPAN.toFixed(3) + ';',
+    '  vec4 s = texture2D(uRingTex, vec2(clamp(t, 0.0, 1.0), 0.5));',
+    '  s.a *= step(0.0, t)*step(t, 1.0);',
+    '  return s;',
+    '}',
+    'void main(){', GEOM,
+    '  vec2 uv = sphUV(n, uA, uB);',
+    '  vec3 alb = tex2(uTex, uv.x, uv.y); alb *= alb;',
+    '  float mu0; float lit = lightOn(n, z, mu0);',
+    '  float dl = dot(uL, uN);',
+    '  float dls = abs(dl) < 0.002 ? 0.002 : dl;',
+    '  float ts = -dot(n, uN)/dls;',
+    '  lit *= 1.0 - 0.85*ringS(length(n + ts*uL)).a*step(0.0, ts);',     // the rings shade the globe
+    '  vec3 c = alb*(lit*uMat.w + uAmb) + airIn(z, mu0);',
+    '  float zr = -(uN.x*vQ.x + uN.y*vQ.y)/uN.z;',
+    '  vec3 pr = vec3(vQ, zr);',
+    '  vec4 rs = ringS(length(pr));',
+    '  float sd = dot(pr, uL);',
+    '  float sh = step(sd, 0.0)*(1.0 - smoothstep(0.96, 1.04, length(pr - sd*uL)));',   // the globe shades the rings
+    '  float same = step(0.0, dl*uN.z);',                                                 // is the lit face the one we see?
+    '  vec3 rc = rs.rgb*rs.rgb*(mix(0.05 + 0.10*(1.0 - rs.a), 0.28 + 0.80*sqrt(abs(dl)), same)*(1.0 - 0.96*sh)*uMat.w);',
+    '  vec4 Pl = vec4(c*cov, cov), Rg = vec4(rc*rs.a, rs.a);',
+    '  float front = mix(1.0, step(z, zr), cov);',
+    '  vec4 o = mix(Rg*(1.0 - Pl.a) + Pl, Pl*(1.0 - Rg.a) + Rg, front);',
+    '  gl_FragColor = vec4(sqrt(o.rgb)*uFade, o.a);',
+    '}'].join('\n');
+  var FS_SUN = FS_HEAD + [SPHERE,
+    'uniform vec3 uA2; uniform vec3 uB2; uniform float uGain;',
+    'void main(){', GEOM,
+    '  vec2 u1 = sphUV(n, uA, uB), u2 = sphUV(n, uA2, uB2);',
+    '  vec3 a = tex2(uTex, u1.x, u1.y), b = tex2(uTex, u2.x, 1.0 - u2.y);',   // two layers turning at different rates: a surface that seems to boil
+    '  vec3 t = a*a*0.6 + b*b*0.4;',
+    '  float lm = sqrt(z);',
+    '  vec3 c = t*((0.34 + 0.66*lm)*uGain)*vec3(1.0, 0.86 + 0.14*lm, 0.66 + 0.34*lm);',
+    '  c = 1.0 - exp(-c);',
+    '  gl_FragColor = vec4(sqrt(c*cov)*uFade, cov);',
+    '}'].join('\n');
+  var FS_GLOW = FS_HEAD + [
+    'varying vec2 vQ; uniform vec2 uGl;', DITHER,
+    'void main(){',
+    '  float r = length(vQ), rr = max(r, 1.0);',
+    '  float g = 0.26*exp(-(rr - 1.0)*3.4) + 0.014/(rr*rr);',
+    '  float a = atan(vQ.y, vQ.x);',
+    '  g *= 0.86 + 0.14*sin(a*5.0 + uGl.x*0.05)*sin(a*3.0 - uGl.x*0.031 + 1.3);',
+    '  g *= 1.0 - smoothstep(2.4, 6.0, r);',
+    '  vec3 c = sqrt(vec3(1.0, 0.60, 0.26)*(g*uGl.y));',
+    '  gl_FragColor = vec4(max(c + (dth()/255.0)*step(vec3(0.004), c), 0.0), 0.0);',
+    '}'].join('\n');
+  var FS_CORNER = FS_HEAD + [
+    'varying vec2 vQ; uniform vec3 uCol;', DITHER,
+    'void main(){',
+    '  float f = max(0.0, 1.0 - length(vQ)); f = f*sqrt(f);',
+    '  vec3 c = uCol*f;',
+    '  gl_FragColor = vec4(max(c + (dth()/255.0)*step(vec3(0.004), c), 0.0), 0.0);',
+    '}'].join('\n');
+
+  function program(vs, fs, attribs) {
+    var p = gl.createProgram(), i;
+    function sh(type, src) {
+      var s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) || 'shader');
+      gl.attachShader(p, s);
+    }
+    sh(gl.VERTEX_SHADER, vs); sh(gl.FRAGMENT_SHADER, fs);
+    for (i = 0; i < attribs.length; i++) gl.bindAttribLocation(p, i, attribs[i]);
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) || 'link');
+    var u = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS), info;
+    for (i = 0; i < n; i++) { info = gl.getActiveUniform(p, i); u[info.name] = gl.getUniformLocation(p, info.name); }
+    return { p: p, u: u };
+  }
+
+  function initGL() {
+    var opts = { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false }, list = [], i, a;
+    glOK = false; glGen++; texGen++; P = {};
+    try { gl = canvas.getContext('webgl', opts) || canvas.getContext('experimental-webgl', opts); } catch (e) { gl = null; }
+    if (!gl) { diag.gl = 'none'; return; }
+    // Each part has its own program. Only the plain sphere is essential: a part whose shader the
+    // TV's driver rejects is left out (or drawn as a plain sphere) and noted in the report.
+    var errs = [];
+    function make(name, vs, fs, at) {
+      try { P[name] = program(vs, fs, at); } catch (e2) { P[name] = null; errs.push(name + ': ' + String(e2.message).slice(0, 200)); }
+    }
+    make('body', VS_QUAD, FS_BODY, ['aQ']); make('star', VS_STAR, FS_STAR, ['aS', 'aK']); make('orbit', VS_ORBIT, FS_ORBIT, ['aO']);
+    make('earth', VS_QUAD, FS_EARTH, ['aQ']); make('saturn', VS_QUAD, FS_SATURN, ['aQ']); make('sun', VS_QUAD, FS_SUN, ['aQ']);
+    make('glow', VS_QUAD, FS_GLOW, ['aQ']); make('corner', VS_QUAD, FS_CORNER, ['aQ']);
+    diag.glErrors = errs.join(' | ');
+    if (!P.body) { diag.gl = 'shader'; say('Sky: ' + errs[0]); gl = null; return; }
+    bufQuad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bufQuad);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    for (i = 0; i <= 240; i++) { a = i / 240 * TAU; list.push(a, -1, a, 1); }
+    orbitVerts = list.length / 2;
+    bufOrbit = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bufOrbit);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(list), gl.STATIC_DRAW);
+    texBlack = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, texBlack);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.clearColor(0, 0, 0, 1);
+    aniso = gl.getExtension('EXT_texture_filter_anisotropic') || gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic');
+    anisoMax = aniso ? Math.min(8, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 1) : 0;
+    pointMax = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)[1];
+    tex = {}; fadeIn = {}; texQueue = []; texBusy = false; texReady = false; texFallback = 0;
+    bufStar = null; starCount = 0; starBusy = false; starSrc = 'none';
+    glOK = true;
+    var dbg = gl.getExtension('WEBGL_debug_renderer_info'), hp = null;
+    try { hp = gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT); } catch (e3) { hp = null; }
+    diag.gl = 'ok';
+    diag.renderer = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : String(gl.getParameter(gl.RENDERER));
+    diag.maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+    diag.highp = !!(hp && hp.precision > 0);
+    diag.pointMax = pointMax; diag.aniso = anisoMax;
+  }
+
+  // ---- textures
+  var TEXS = [
+    { key: 'Sun', file: 'tex/sun.jpg' }, { key: 'Earth', file: 'tex/earth.jpg' }, { key: 'EarthAux', file: 'tex/earth_aux.png' },
+    { key: 'Jupiter', file: 'tex/jupiter.jpg' }, { key: 'Saturn', file: 'tex/saturn.jpg' }, { key: 'Rings', file: 'tex/rings.png', alpha: 1, strip: 1 },
+    { key: 'Mars', file: 'tex/mars.jpg' }, { key: 'Venus', file: 'tex/venus.jpg' }, { key: 'Mercury', file: 'tex/mercury.jpg' },
+    { key: 'Moon', file: 'tex/moon.jpg' }, { key: 'Uranus', file: 'tex/uranus.jpg' }, { key: 'Neptune', file: 'tex/neptune.jpg' }
+  ];
+  function isPow2(v) { return v > 0 && (v & (v - 1)) === 0; }
+  function texParams(o) {
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, o.strip ? gl.CLAMP_TO_EDGE : gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    if (aniso && anisoMax > 1) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, anisoMax);
+  }
+  function texFromImage(img, o) {
+    if (!isPow2(img.width) || !isPow2(img.height)) throw new Error('texture ' + o.file + ' is ' + img.width + 'x' + img.height);
+    var t = gl.createTexture(), f = o.alpha ? gl.RGBA : gl.RGB;
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);          // image top = north pole
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, f, f, gl.UNSIGNED_BYTE, img);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+    texParams(o);
+    return t;
+  }
+  function texFromPixels(p, o) {
+    var t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, p.w, p.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, p.px);
+    texParams(o);
+    return t;
+  }
+  // One file at a time, so decoding never stalls the page for long.
+  function loadTextures() {
+    if (!glOK || texBusy || texReady) return;
+    texBusy = true; texQueue = TEXS.slice(0); loadNext(texGen);
+  }
+  function loadNext(g) {
+    if (!glOK || g !== texGen) return;
+    if (!texQueue.length) { texBusy = false; texReady = true; perf.n = 0; perf.sum = 0; perf.drawN = 0; perf.drawSum = 0; return; }
+    var o = texQueue.shift(), img = new Image(), done = false;
+    function finish(ok) {
+      if (done) return;
+      done = true; img.onload = img.onerror = null;
+      if (!glOK || g !== texGen) return;
+      if (ok) { try { tex[o.key] = texFromImage(img, o); } catch (e) { ok = false; } }
+      if (!ok) {
+        try {
+          if (o.key === 'Rings') { tex.Rings = texFromPixels(bakeRings(), o); texFallback++; }
+          else if (SURF[o.key]) { tex[o.key] = texFromPixels(bakeSurface(o.key), o); texFallback++; }
+        } catch (e2) { say('Sky: ' + e2.message); }
+      }
+      if (tex[o.key] && fadeIn[o.key] === undefined) fadeIn[o.key] = frozen ? 1 : 0;
+      setTimeout(function () { loadNext(g); }, 25);
+    }
+    img.onload = function () { finish(img.width > 0); };
+    img.onerror = function () { finish(false); };
+    img.src = o.file;
+  }
+  function dropTextures() {
+    var k;
+    texGen++;
+    for (k in tex) if (tex.hasOwnProperty(k) && tex[k]) gl.deleteTexture(tex[k]);
+    tex = {}; fadeIn = {}; texQueue = []; texBusy = false; texReady = false;
+  }
+
+  // ---- stars
+  function starColour(ci, mag, o, k) {   // B-V colour index -> linear rgb; faint stars are paler (their measured colours are noisy)
+    var r, g, b, t, w = mag < 5.5 ? 0 : Math.min(0.7, (mag - 5.5) / 3.5);
+    if (ci < 0) { t = (ci + 0.4) / 0.4; t = t < 0 ? 0 : t; r = 0.56 + 0.24 * t; g = 0.70 + 0.17 * t; b = 1.0; }
+    else if (ci < 0.6) { t = ci / 0.6; r = 0.80 + 0.20 * t; g = 0.87 + 0.08 * t; b = 1.0 - 0.14 * t; }
+    else if (ci < 1.4) { t = (ci - 0.6) / 0.8; r = 1.0; g = 0.95 - 0.23 * t; b = 0.86 - 0.44 * t; }
+    else { t = (ci - 1.4) / 0.6; t = t > 1 ? 1 : t; r = 1.0; g = 0.72 - 0.14 * t; b = 0.42 - 0.14 * t; }
+    r += (0.94 - r) * w; g += (0.95 - g) * w; b += (1.0 - b) * w;
+    o[k] = r * r; o[k + 1] = g * g; o[k + 2] = b * b;
+  }
+  function randomStars() {          // only if stars.bin is missing: a plausible sky, not the real one
+    var n = 5000, a = new Float32Array(n * 8), t0 = 65.5 * RAD, st = Math.sin(t0), ct = Math.cos(t0), cmin = Math.cos(54 * RAD);
+    var i, k, c, s, ph, saved = seed;
+    seed = 77123;
+    for (i = 0; i < n; i++) {
+      k = i * 8; c = cmin + rnd() * (1 - cmin); s = Math.sqrt(1 - c * c); ph = rnd() * TAU;
+      a[k] = s * Math.cos(ph); a[k + 1] = st * c - ct * s * Math.sin(ph); a[k + 2] = -ct * c - st * s * Math.sin(ph);
+      a[k + 3] = Math.max(-1, MAG_LIMIT + 2 * Math.log(rnd() + 0.00002) / Math.LN10);
+      starColour(-0.2 + rnd() * rnd() * 1.9, a[k + 3], a, k + 4);
+      a[k + 7] = rnd();
+    }
+    seed = saved;
+    return a;
+  }
+  function buildStars(buf, g) {
+    starBusy = false;
+    if (!glOK || g !== glGen) return;
+    var dv = null, n = 0, i, o, k, a;
+    if (buf && buf.byteLength > 16) {
+      dv = new DataView(buf);
+      if (dv.getUint32(0, true) === 0x3153524F) n = Math.min(dv.getUint32(4, true), Math.floor((buf.byteLength - 8) / 8)); else dv = null;
+    }
+    if (dv && n > 0) {
+      for (i = 0; i < n; i++) if (dv.getUint8(14 + i * 8) / 20 - 2 > MAG_LIMIT) break;   // brightest first in the file
+      n = i; a = new Float32Array(n * 8);
+      for (i = 0; i < n; i++) {
+        o = 8 + i * 8; k = i * 8;
+        a[k] = dv.getInt16(o, true) / 32767; a[k + 1] = dv.getInt16(o + 2, true) / 32767; a[k + 2] = dv.getInt16(o + 4, true) / 32767;
+        a[k + 3] = dv.getUint8(o + 6) / 20 - 2;
+        starColour(dv.getUint8(o + 7) / 100 - 0.5, a[k + 3], a, k + 4);
+        a[k + 7] = (i * 0.61803398875) % 1;
+      }
+      starSrc = 'catalogue';
+    } else { a = randomStars(); n = a.length / 8; starSrc = 'random'; }
+    bufStar = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bufStar);
+    gl.bufferData(gl.ARRAY_BUFFER, a, gl.STATIC_DRAW);
+    starCount = n;
+  }
+  function loadStars() {
+    if (!glOK || !P.star || starBusy || starCount) return;
+    starBusy = true;
+    var x = new XMLHttpRequest(), g = glGen;
+    try {
+      x.open('GET', 'stars.bin'); x.responseType = 'arraybuffer';
+      x.onload = function () { buildStars(x.status === 200 ? x.response : null, g); };
+      x.onerror = function () { buildStars(null, g); };
+      x.send();
+    } catch (e) { buildStars(null, g); }
+  }
+
+  function sizeCanvas() {
+    var dpr = window.devicePixelRatio || 1, w = window.innerWidth, h = window.innerHeight;
+    var layer = dpr >= 2 ? dpr / 2 : dpr;                // pixels of the TV's own layer per CSS pixel
+    var k = (mode === 'native' ? dpr : layer) * scale;
+    if (w * k > 3840) k = 3840 / w;
+    CW = Math.max(2, Math.round(w * k)); CH = Math.max(2, Math.round(h * k));
+    UPX = k / layer;
+    canvas.className = (mode === 'safe' && dpr >= 2 && scale === 1) ? 'px' : '';
+    if (canvas.width !== CW || canvas.height !== CH) { canvas.width = CW; canvas.height = CH; }
+    if (glOK) gl.viewport(0, 0, CW, CH);
+  }
+  function setMode(m, quiet) {
+    mode = m === 'native' ? 'native' : 'safe';
+    scale = 1; perf.slow = 0;
+    if (running) sizeCanvas();
+    if (quiet) return;
+    say(mode === 'native' ? 'Sky test: 3840 x 2160 canvas (until Home reloads)' : 'Sky: standard, one canvas pixel per TV layer pixel', 5000);
+  }
+
+  // ---- camera: world x,y in the ecliptic (0 deg right, counter-clockwise from the north), z north
+  var cam = { ca: 1, sa: 0, ct: 0.42, st: 0.9, cx: 0, cy: 0, D: 1 };
+  function toView(w, o) {   // rotate a world vector into view space (x right, y up, z to the viewer)
+    var x1 = w[0] * cam.ca - w[1] * cam.sa, y1 = w[0] * cam.sa + w[1] * cam.ca;
+    o[0] = x1; o[1] = y1 * cam.ct + w[2] * cam.st; o[2] = -y1 * cam.st + w[2] * cam.ct;
+  }
+  var names = {}, order = [], V = [0, 0, 0], VA = [0, 0, 0], VN = [0, 0, 0], VB = [0, 0, 0], VA2 = [0, 0, 0], VB2 = [0, 0, 0], WA = [0, 0, 0], WB = [0, 0, 0];
+
+  function setupBodies() {
+    var box = $('names'), i, b, el, t, az, ref, d, a, l;
+    box.innerHTML = ''; names = {};
+    for (i = 0; i < BODIES.length; i++) {
+      b = BODIES[i];
+      if (b.name !== 'Sun' && b.name !== 'Moon') {
+        el = document.createElement('div');
+        el.className = 'pname' + (b.name === 'Earth' ? ' earth' : '');
+        el.innerHTML = '<span>' + b.name + '</span>';
+        box.appendChild(el); names[b.name] = el;
+      }
+      // spin axis in world space, and a starting meridian at right angles to it
+      if (b.pole) b.N = eqToEcl(b.pole[0], b.pole[1]);
+      else { t = b.axis[0] * RAD; az = b.axis[1] * RAD; b.N = [Math.sin(t) * Math.cos(az), Math.sin(t) * Math.sin(az), Math.cos(t)]; }
+      ref = Math.abs(b.N[0]) > 0.9 ? [0, 1, 0] : [1, 0, 0]; d = ref[0] * b.N[0] + ref[1] * b.N[1] + ref[2] * b.N[2];
+      a = [ref[0] - b.N[0] * d, ref[1] - b.N[1] * d, ref[2] - b.N[2] * d]; l = Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+      b.A0 = [a[0] / l, a[1] / l, a[2] / l];
+      b.B0 = [b.N[1] * b.A0[2] - b.N[2] * b.A0[1], b.N[2] * b.A0[0] - b.N[0] * b.A0[2], b.N[0] * b.A0[1] - b.N[1] * b.A0[0]];
+      b.phase = rnd() * TAU;
+      b.s = { x: 0, y: 0, r: 0, z: 0, wx: 0, wy: 0, L: [0, 0, 1] };
+      b.up = 0; b.show = 1; b.lx = 0; b.ly = 0; b.lon = false;
+      b.lw = names[b.name] ? (names[b.name].firstChild.offsetWidth || 60) : 0;
+    }
+  }
+
+  function layout() {
+    var H = CH, R = ORBIT_R * H, i, b, wx, wy, x1, y1, s, p, l, e = null;
+    var tilt = (65.5 + 2.5 * Math.sin(tAnim / 47)) * RAD, az = 5 * RAD * Math.sin(tAnim / 71);
+    cam.ca = Math.cos(az); cam.sa = Math.sin(az); cam.ct = Math.cos(tilt); cam.st = Math.sin(tilt);
+    // the minute-by-minute burn-in shift (see clock()) glides in here, so the sky moves with the rest of the page
+    shiftCX += (shiftX - shiftCX) * (frozen ? 1 : 0.05); shiftCY += (shiftY - shiftCY) * (frozen ? 1 : 0.05);
+    cam.cx = CW * (0.555 + 0.028 * Math.sin(tAnim / 53)) + shiftCX * CW / window.innerWidth;   // wanders by more than the Sun's radius
+    cam.cy = H * (0.315 + 0.030 * Math.cos(tAnim / 37)) + shiftCY * H / window.innerHeight;
+    cam.D = CAM_D * R;
+    for (i = 0; i < BODIES.length; i++) {
+      b = BODIES[i]; p = b.s;
+      if (b.name === 'Moon') { wx = e.wx + MOON_R * H * Math.cos(moonAngle); wy = e.wy + MOON_R * H * Math.sin(moonAngle); }
+      else if (b.orbit) { wx = R * b.orbit * Math.cos(lon[b.name]); wy = R * b.orbit * Math.sin(lon[b.name]); }
+      else { wx = 0; wy = 0; }
+      p.wx = wx; p.wy = wy;
+      if (b.name === 'Earth') e = p;
+      x1 = wx * cam.ca - wy * cam.sa; y1 = wx * cam.sa + wy * cam.ca;
+      s = cam.D / (cam.D + y1 * cam.st);
+      p.x = cam.cx + x1 * s; p.y = cam.cy - y1 * cam.ct * s; p.z = -y1 * cam.st; p.r = b.size * H * s;
+      // direction to the Sun, in view space
+      V[0] = -x1; V[1] = -y1 * cam.ct; V[2] = y1 * cam.st;
+      l = Math.sqrt(V[0] * V[0] + V[1] * V[1] + V[2] * V[2]) || 1;
+      p.L[0] = V[0] / l; p.L[1] = V[1] / l; p.L[2] = V[2] / l;
+    }
+    order = BODIES.slice(0).sort(function (m, n) { return m.s.z - n.s.z; });
+  }
+
+  // Is a name centred at (x, y), half-size (hw, hh), clear of every other body and of the names placed before it?
+  function nameFree(self, x, y, hw, hh, pad, upto) {
+    var i, o, dx, dy, r;
+    for (i = 0; i < BODIES.length; i++) {
+      o = BODIES[i];
+      if (o === self) continue;
+      r = o.s.r * (o.kind === 'saturn' ? 1.9 : (o.kind === 'sun' ? 1.12 : 1.05)) + pad;
+      dx = Math.abs(o.s.x - x) - hw; dy = Math.abs(o.s.y - y) - hh;
+      dx = dx > 0 ? dx : 0; dy = dy > 0 ? dy : 0;
+      if (dx * dx + dy * dy < r * r) return false;
+      if (i < upto && o.lon && Math.abs(o.lx - x) < hw + o.lw / (window.innerHeight / CH) / 2 + pad && Math.abs(o.ly - y) < 2 * hh + pad) return false;
+    }
+    return true;
+  }
+
+  function frameOf(b, ph, A, B) {
+    var c = Math.cos(ph), s = Math.sin(ph);
+    WA[0] = b.A0[0] * c + b.B0[0] * s; WA[1] = b.A0[1] * c + b.B0[1] * s; WA[2] = b.A0[2] * c + b.B0[2] * s;
+    WB[0] = -b.A0[0] * s + b.B0[0] * c; WB[1] = -b.A0[1] * s + b.B0[1] * c; WB[2] = -b.A0[2] * s + b.B0[2] * c;
+    toView(WA, A); toView(WB, B);
+  }
+
+  function drawBody(b) {
+    var p = b.s, t = tex[b.name], pr, u, k, ph;
+    if (!t) return;
+    k = fadeIn[b.name]; if (k < 1) { k = frozen ? 1 : Math.min(1, k + 0.035); fadeIn[b.name] = k; }
+    pr = (b.kind === 'sun' && P.sun) || (b.kind === 'earth' && P.earth) || (b.kind === 'saturn' && P.saturn) || P.body;
+    u = pr.u;
+    gl.useProgram(pr.p);
+    ph = b.phase + tAnim / b.spin * TAU;
+    if (b.name === 'Moon') {                    // tidally locked: the middle of the map (the near side) faces Earth
+      ph = Math.atan2(-(Math.cos(moonAngle) * b.B0[0] + Math.sin(moonAngle) * b.B0[1]), -(Math.cos(moonAngle) * b.A0[0] + Math.sin(moonAngle) * b.A0[1]));
+    }
+    frameOf(b, ph, VA, VB); toView(b.N, VN);
+    if (Math.abs(VN[2]) < 0.03) VN[2] = VN[2] < 0 ? -0.03 : 0.03;
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.uniform1i(u.uTex, 0);
+    gl.uniform2f(u.uRes, CW, CH); gl.uniform2f(u.uC, p.x, p.y); gl.uniform1f(u.uR, p.r);
+    gl.uniform1f(u.uExt, pr === P.saturn ? RING_EXT : 1.35);
+    gl.uniform3f(u.uA, VA[0], VA[1], VA[2]); gl.uniform3f(u.uN, VN[0], VN[1], VN[2]); gl.uniform3f(u.uB, VB[0], VB[1], VB[2]);
+    gl.uniform3f(u.uL, p.L[0], p.L[1], p.L[2]);
+    gl.uniform1f(u.uAA, 0.75 / Math.max(p.r, 1));
+    gl.uniform1f(u.uFade, k);
+    if (pr === P.sun) {
+      frameOf(b, 2.1 - ph * 0.55, VA2, VB2);
+      gl.uniform3f(u.uA2, VA2[0], VA2[1], VA2[2]); gl.uniform3f(u.uB2, VB2[0], VB2[1], VB2[2]);
+      gl.uniform1f(u.uGain, 3.0);
+    } else if (b.kind === 'sun') {               // stand-in when the Sun's own shader is missing: an evenly lit sphere
+      gl.uniform4f(u.uAtmo, 0, 0, 0, 0); gl.uniform4f(u.uMat, 0, 1.0, 0.3, 2.6); gl.uniform1f(u.uHalo, 30); gl.uniform1f(u.uAmb, 0);
+    } else {
+      gl.uniform4f(u.uAtmo, b.atmo[0], b.atmo[1], b.atmo[2], b.atmo[3]);
+      gl.uniform4f(u.uMat, b.mat[0], b.mat[1], b.mat[2], b.mat[3]);
+      gl.uniform1f(u.uHalo, b.halo); gl.uniform1f(u.uAmb, AMBIENT);
+    }
+    if (pr === P.earth) {
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tex.EarthAux || texBlack);
+      gl.uniform1i(u.uAux, 1); gl.uniform2f(u.uEarth, (tAnim / 2600) % 1, tex.EarthAux ? 2.2 : 0);
+    } else if (pr === P.saturn) {
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tex.Rings || texBlack);
+      gl.uniform1i(u.uRingTex, 1);
+    }
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+
+  function draw() {
+    var u, i, b, k, el, ly, hw, hh, free0, free1, H = CH, R = ORBIT_R * H, css = window.innerHeight / H, t0 = Date.now();
+    layout();
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.enableVertexAttribArray(0);
+
+    // time-of-day glow in the four corners
+    gl.bindBuffer(gl.ARRAY_BUFFER, bufQuad);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
+    if (P.corner && sky[3] > 0) {
+      gl.useProgram(P.corner.p); u = P.corner.u;
+      gl.uniform2f(u.uRes, CW, H); gl.uniform1f(u.uR, 0.35 * H); gl.uniform1f(u.uExt, 1.0);
+      for (i = 0; i < 4; i++) {
+        k = i < 2 ? sky[3] : sky[3] * 0.6;
+        gl.uniform2f(u.uC, i % 2 ? CW : 0, i < 2 ? 0 : H);
+        gl.uniform3f(u.uCol, sky[0] * k, sky[1] * k, sky[2] * k);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      }
+    }
+
+    // the real sky, seen along the camera's line of sight
+    if (P.star && starCount) {
+      gl.useProgram(P.star.p); u = P.star.u;
+      gl.bindBuffer(gl.ARRAY_BUFFER, bufStar);
+      gl.enableVertexAttribArray(1);
+      gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 32, 0);
+      gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 32, 16);
+      gl.uniform4f(u.uCam, cam.ca, cam.sa, cam.ct, cam.st);
+      gl.uniform2f(u.uC, cam.cx, cam.cy); gl.uniform2f(u.uRes, CW, H);
+      gl.uniform1f(u.uF, F_SKY * H); gl.uniform1f(u.uT, tAnim);
+      gl.uniform3f(u.uStar, STAR_SIG * UPX, Math.pow(10, 0.4 * STAR_REF), Math.min(pointMax, 150 * UPX));
+      gl.drawArrays(gl.POINTS, 0, starCount);
+      gl.disableVertexAttribArray(1);
+    }
+
+    // orbits, each with a brighter trail behind its planet
+    if (P.orbit) {
+      gl.useProgram(P.orbit.p); u = P.orbit.u;
+      gl.bindBuffer(gl.ARRAY_BUFFER, bufOrbit);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
+      gl.uniform4f(u.uCam, cam.ca, cam.sa, cam.ct, cam.st); gl.uniform1f(u.uD, cam.D);
+      gl.uniform2f(u.uC, cam.cx, cam.cy); gl.uniform2f(u.uRes, CW, H);
+      gl.uniform1f(u.uW, 9 * LINE_SIG * UPX);
+    }
+    for (i = 0; P.orbit && i < BODIES.length; i++) {
+      b = BODIES[i]; if (!b.orbit) continue;
+      gl.uniform1f(u.uRad, R * b.orbit);
+      if (b.name === 'Earth') { gl.uniform3f(u.uCol, 0.16, 0.42, 1.0); gl.uniform4f(u.uLine, 0.026, 0.24, LINE_SIG * UPX, lon[b.name]); }
+      else { gl.uniform3f(u.uCol, 0.36, 0.50, 0.76); gl.uniform4f(u.uLine, 0.011, 0.10, LINE_SIG * UPX, lon[b.name]); }
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, orbitVerts);
+    }
+
+    // the Sun's glow, then every body from the farthest to the nearest
+    gl.bindBuffer(gl.ARRAY_BUFFER, bufQuad);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
+    b = BODIES[0];
+    if (P.glow && tex.Sun) {
+      gl.useProgram(P.glow.p); u = P.glow.u;
+      gl.uniform2f(u.uC, b.s.x, b.s.y); gl.uniform2f(u.uRes, CW, H); gl.uniform1f(u.uR, b.s.r); gl.uniform1f(u.uExt, 6.0);
+      gl.uniform2f(u.uGl, tAnim, fadeIn.Sun);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+    for (i = 0; i < order.length; i++) drawBody(order[i]);
+
+    // names follow their planets
+    for (i = 0; i < BODIES.length; i++) {
+      b = BODIES[i]; el = names[b.name]; if (!el) continue;
+      k = b.s.r * (b.kind === 'saturn' ? 1.55 : 1.0);
+      hw = b.lw / css / 2; hh = 0.011 * H;
+      // a little reluctance to change (a name already below needs less room to stay there), so it does not flicker
+      free0 = nameFree(b, b.s.x, b.s.y + k + 0.022 * H, hw, hh, b.up < 0.5 ? 0 : 0.006 * H, i);
+      free1 = free0 ? false : nameFree(b, b.s.x, b.s.y - k - 0.027 * H, hw, hh, b.up > 0.5 ? 0 : 0.006 * H, i);
+      b.up += ((free0 ? 0 : 1) - b.up) * (frozen ? 1 : 0.07);
+      b.show += ((free0 || free1 ? 1 : 0) - b.show) * (frozen ? 1 : 0.07);
+      ly = b.up > 0.5 ? b.s.y - k - 0.040 * H : b.s.y + k + 0.009 * H;
+      b.lx = b.s.x; b.ly = ly + 0.013 * H; b.lon = b.show > 0.5;
+      el.style.transform = 'translate(' + (b.s.x * css).toFixed(1) + 'px,' + (ly * css).toFixed(1) + 'px)';
+      k = (Math.min(1, Math.abs(b.up - 0.5) * 2.4) * b.show * (fadeIn[b.name] || 0)).toFixed(2);
+      if (el.style.opacity !== k) el.style.opacity = k;
+    }
+    perf.drawSum += Date.now() - t0; perf.drawN++;
+  }
+
+  // ---- frame loop: the scene moves slowly, so it is drawn about 30 times a second
+  function frame(now) {
+    if (!running) return;
+    rafId = window.requestAnimationFrame(frame);
+    var dt = now - lastNow; lastNow = now;
+    if (dt > 0 && dt < 500 && texReady) {
+      perf.n++; perf.sum += dt;
+      if (perf.sum >= 5000) {
+        perf.fps = Math.round(10000 * perf.n / perf.sum) / 10; perf.dps = Math.round(10000 * perf.drawN / perf.sum) / 10;
+        perf.draw = perf.drawN ? Math.round(10 * perf.drawSum / perf.drawN) / 10 : 0;
+        // too slow to keep up: draw fewer pixels (3/4, then 1/2)
+        if (perf.sum / perf.n > 24) { perf.slow++; if (perf.slow >= 2 && scale > 0.5) { scale = scale > 0.75 ? 0.75 : 0.5; perf.slow = 0; sizeCanvas(); } }
+        else perf.slow = 0;
+        perf.n = 0; perf.sum = 0; perf.drawN = 0; perf.drawSum = 0;
+      }
+    }
+    if (now - lastDraw < 30) return;
+    if (!frozen) tAnim += Math.min(now - lastDraw, 100) / 1000;
+    lastDraw = now;
+    if (!glOK) return;
+    try {
+      draw();
+      if (++perf.draws % 300 === 150) {       // now and then, wait for the GPU to finish one frame and note how long it took
+        gl.finish();
+        perf.gpu = Math.round(10 * (((window.performance && performance.now) ? performance.now() : now) - now)) / 10;
+      }
+    } catch (e) { glOK = false; diag.drawError = String(e.message).slice(0, 200); say('Sky: ' + e.message); }
+  }
+  function startSky() {
+    clearTimeout(dropTimer); dropTimer = null;
+    if (running) return;
+    if (!gl && diag.gl === undefined) initGL();
+    if (!glOK && gl && diag.gl === 'ok' && !gl.isContextLost()) glOK = true;   // a drawing error stopped the sky: try again
+    scale = 1; perf.slow = 0;      // if an earlier slow spell made the canvas smaller, try full size again
+    sizeCanvas();
+    if (glOK) { loadTextures(); loadStars(); }
+    running = true; lastNow = lastDraw = (window.performance && performance.now) ? performance.now() : 0;
+    perf.n = 0; perf.sum = 0; perf.drawN = 0; perf.drawSum = 0;
+    rafId = window.requestAnimationFrame(frame);
+  }
+  function stopSky() {
+    running = false;
+    if (rafId) window.cancelAnimationFrame(rafId);
+    rafId = 0;
+    if (!glOK) return;
+    // let the drawing buffer go at once, and the textures if Home stays covered for five minutes
+    canvas.width = 2; canvas.height = 2;
+    clearTimeout(dropTimer);
+    dropTimer = setTimeout(function () { dropTimer = null; if (!running && glOK) dropTextures(); }, 300000);
+  }
+  canvas.addEventListener('webglcontextlost', function (e) { e.preventDefault(); glOK = false; glGen++; texGen++; }, false);
+  canvas.addEventListener('webglcontextrestored', function () {
+    gl = null; diag.gl = undefined; initGL();
+    if (running) { sizeCanvas(); if (glOK) { loadTextures(); loadStars(); } }
+  }, false);
+
+  // What the TV's browser really gives the page, kept where it can be read back.
+  function report() {
+    if (!window.Glasshouse || !Glasshouse.storage || !Glasshouse.storage.set) return;
+    var k, n = 0;
+    for (k in tex) if (tex.hasOwnProperty(k) && tex[k]) n++;
+    diag.version = 5; diag.mode = mode;
+    diag.innerW = window.innerWidth; diag.innerH = window.innerHeight; diag.dpr = window.devicePixelRatio || 1;
+    diag.screenW = screen.width; diag.screenH = screen.height;
+    diag.canvasW = CW; diag.canvasH = CH; diag.scale = scale;
+    diag.textures = n; diag.texFallback = texFallback; diag.stars = starCount; diag.starSrc = starSrc;
+    diag.fps = perf.fps; diag.drawsPerSec = perf.dps; diag.drawMs = perf.draw; diag.gpuFrameMs = perf.gpu;
+    try { diag.ext = (gl && glOK ? gl.getSupportedExtensions() : []).join(' ').slice(0, 900); } catch (e0) { diag.ext = ''; }
+    diag.ua = navigator.userAgent; diag.at = new Date().toISOString();
+    try { diag.palm = String((window.PalmSystem && PalmSystem.deviceInfo) || '').slice(0, 500); } catch (e) { diag.palm = ''; }
+    try { Glasshouse.storage.set('diag', diag, function () {}); } catch (e2) {}
+  }
+
+  // ================================================================ corners
+  // Time-of-day colour for the corners: [hour, r, g, b, strength].
+  var SKY = [[0, 34, 26, 96, 0.20], [5, 64, 34, 104, 0.20], [6.5, 214, 104, 62, 0.24], [8, 226, 168, 92, 0.20],
+             [11, 70, 140, 226, 0.20], [15.5, 92, 150, 220, 0.20], [17.5, 232, 104, 78, 0.26], [19, 150, 56, 136, 0.22],
+             [20.5, 46, 32, 110, 0.20], [24, 34, 26, 96, 0.20]];
+  function skyColour() {
+    var d = new Date(), h = d.getHours() + d.getMinutes() / 60, i, a, b, t, k;
+    for (i = 0; i < SKY.length - 1; i++) if (h >= SKY[i][0] && h < SKY[i + 1][0]) break;
+    a = SKY[i]; b = SKY[i + 1]; t = (h - a[0]) / (b[0] - a[0]);
+    for (k = 1; k < 4; k++) sky[k - 1] = (a[k] + (b[k] - a[k]) * t) / 255;
+    sky[3] = a[4] + (b[4] - a[4]) * t;
+  }
+
+  // ================================================================ readouts
+  function stats() {
+    var x = new XMLHttpRequest();
+    x.onreadystatechange = function () {
+      if (x.readyState !== 4 || x.status !== 200) return;
+      var d; try { d = JSON.parse(x.responseText); } catch (e) { return; }
+      showStats(d);
+    };
+    x.open('GET', '/api/stats'); x.send();
+  }
+  function setBar(id, frac) { $(id).style.width = Math.max(0, Math.min(1, frac)) * 100 + '%'; }
+  function plain(v) {
+    if (v === null || v === undefined || v === '') return null;
+    if (typeof v !== 'object') return String(v);
+    var out = [], k;
+    for (k in v) if (v.hasOwnProperty(k) && v[k] !== null && typeof v[k] !== 'object' && out.length < 3) out.push(v[k]);
+    return out.length ? out.join(' ') : null;
+  }
+  function showStats(d) {
+    if (typeof d.uptime === 'number') {
+      var h = Math.floor(d.uptime / 3600), m = Math.floor((d.uptime % 3600) / 60);
+      $('vUp').innerHTML = (h ? h + '<small>h</small> ' : '') + m + '<small>m</small>';
+    }
+    var o = d.oled;
+    if (o) {
+      if (o.panel_hours) $('vHours').innerHTML = fmt(o.panel_hours) + '<small>h</small>';
+      if (typeof o.hours_until_comp === 'number') {
+        $('vComp').innerHTML = 'in ' + o.hours_until_comp + '<small>h</small>';
+        if (o.comp_interval_hours) setBar('bComp', (o.hours_since_comp || 0) / o.comp_interval_hours);
+      }
+      if (typeof o.hours_until_refresher === 'number') {
+        $('vRef').innerHTML = 'in ' + fmt(o.hours_until_refresher) + '<small>h</small>';
+        if (o.refresher_interval_hours) setBar('bRef', (o.hours_since_refresher || 0) / o.refresher_interval_hours);
+      }
+      $('vShift').textContent = o.screen_shift === 'on' ? 'On' : (o.screen_shift ? String(o.screen_shift) : '-');
+    }
+    if (d.picture) {
+      $('vMode').textContent = d.picture.mode || '-';
+      $('vRange').textContent = d.picture.dynamicRange || '-';
+    }
+    $('vColour').textContent = d.colorimetry || '-';
+    var sig = plain(d.signal_format) || plain(d.signal);
+    var hz = plain(d.source_frame_rate);
+    $('vSignal').textContent = sig ? sig + (hz ? ' ' + hz : '') : 'No input';
+    var rm = d.remote;
+    if (rm && typeof rm.battery === 'number') {
+      $('vRemote').innerHTML = rm.battery + '<small>%</small>' + (rm.model ? '<small>' + esc(String(rm.model).replace(/^LGE\s*/, '')) + '</small>' : '');
+      setBar('bBatt', rm.battery / 100);
+    }
+    var snd = (d.sound && d.sound.output) || d.audio_output;
+    if (snd) $('vSound').textContent = snd + (d.muted ? ' (muted)' : '');
+  }
+
+  // ================================================================ inputs
+  var ICONS = {
+    console: '<path d="M7 8h10a4 4 0 0 1 3.9 4.9l-1 4.3a2 2 0 0 1-3.4.9L14.5 16h-5l-2 2.1a2 2 0 0 1-3.4-.9l-1-4.3A4 4 0 0 1 7 8z"/><path d="M8 11v3M6.5 12.5h3"/><circle cx="16" cy="11.6" r=".6"/><circle cx="17.6" cy="13.4" r=".6"/>',
+    box: '<rect x="3" y="7" width="18" height="10" rx="2.5"/><path d="M7 20h10"/><circle cx="17" cy="12" r=".8"/>',
+    antenna: '<rect x="3" y="9" width="18" height="11" rx="2"/><path d="M8 4l4 5 4-5"/>',
+    hdmi: '<path d="M3 8h18v5l-3 3H6l-3-3z"/><path d="M7 11h10"/>',
+    apps: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>'
+  };
+  function svg(kind) {
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS[kind] + '</svg>';
+  }
+  function kindFor(inp) {
+    var t = (inp.title || '').toLowerCase();
+    if (inp.tuner) return 'antenna';
+    if (/ps5|ps4|playstation|xbox|switch|nintendo|console|steam/.test(t)) return 'console';
+    if (/apple|roku|fire|shield|chromecast|google tv|tv box|tivo/.test(t)) return 'box';
+    return 'hdmi';
+  }
+  function opener(kind, id) {
+    return function () { Glasshouse.open(kind, id, function (err) { say(err ? err.message : ''); }); };
+  }
+  function addCard(title, sub, kind, open, small) {
+    var el = document.createElement('div');
+    el.className = 'card' + (small ? ' small' : '');
+    el.innerHTML = svg(kind) + '<div class="ct">' + esc(title) + '</div><div class="cs">' + esc(sub) + '</div>';
+    $('cards').appendChild(el);
+    cards.push({ el: el, title: title, open: open, small: !!small });
+  }
+
+  function drawCards(cat) {
+    $('cards').innerHTML = ''; $('moreGrid').innerHTML = '';
+    cards = []; apps = [];
+    var i, d, a, port;
+    for (i = 0; i < cat.inputs.length; i++) {
+      d = cat.inputs[i];
+      if (d.hidden || d.unused) continue;
+      port = d.tuner ? 'Antenna' : (d.port ? 'HDMI ' + String(d.port).replace(/\D/g, '') : 'Input');
+      addCard(d.tuner ? 'Live TV' : d.title, port, kindFor(d), opener('input', d.id));
+    }
+    for (i = 0; i < cat.apps.length; i++) {
+      a = cat.apps[i];
+      if (a.hidden) continue;
+      apps.push({ title: a.title, open: opener('app', a.id), el: appTile(a) });
+    }
+    if (apps.length) addCard('Apps', apps.length + ' apps', 'apps', openApps, true);
+    if (pos >= cards.length) pos = 0;
+    show();
+  }
+
+  function appTile(a) {
+    var el = document.createElement('div'); el.className = 'tile';
+    if (a.icon) { var img = document.createElement('img'); img.src = a.icon; img.alt = ''; el.appendChild(img); }
+    else { var s = document.createElement('div'); s.className = 'initial'; s.textContent = (a.title || '?').charAt(0); el.appendChild(s); }
+    $('moreGrid').appendChild(el);
+    return el;
+  }
+
+  function show() {
+    for (var i = 0; i < cards.length; i++) cards[i].el.className = 'card' + (cards[i].small ? ' small' : '') + (i === pos ? ' focus' : '');
+    var c = cards[pos];
+    if (c) {
+      var clip = $('bottom').offsetWidth, right = c.el.offsetLeft + c.el.offsetWidth;
+      var shift = right > clip * 0.95 ? right - clip * 0.95 : 0;
+      $('cards').style.transform = 'translateX(' + (-shift) + 'px)';
+    }
+  }
+
+  function openApps() { appsOpen = true; appPos = 0; $('more').className = 'open'; showApps(); }
+  function closeApps() { appsOpen = false; $('more').className = ''; }
+  function showApps() {
+    for (var i = 0; i < apps.length; i++) apps[i].el.className = i === appPos ? 'tile focus' : 'tile';
+    $('moreName').textContent = apps[appPos] ? apps[appPos].title : '';
+  }
+  function across() {
+    if (apps.length < 2) return 1;
+    var top = apps[0].el.offsetTop, n = 0;
+    while (n < apps.length && apps[n].el.offsetTop === top) n++;
+    return n;
+  }
+  function moveApps(step) { var n = appPos + step; if (n >= 0 && n < apps.length) { appPos = n; showApps(); } }
+
+  document.addEventListener('keydown', function (e) {
+    var k = e.keyCode;
+    if (k === 406) { setMode(mode === 'safe' ? 'native' : 'safe'); e.preventDefault(); return; }   // blue button
+    if (appsOpen) {
+      if (k === 37) moveApps(-1);
+      else if (k === 39) moveApps(1);
+      else if (k === 38) moveApps(-across());
+      else if (k === 40) moveApps(across());
+      else if (k === 13 && apps[appPos]) { closeApps(); apps[appPos].open(); }
+      else if (k === 461 || k === 8 || k === 27) closeApps();
+      else return;
+    } else {
+      if (k === 37 && pos > 0) { pos--; show(); }
+      else if (k === 39 && pos < cards.length - 1) { pos++; show(); }
+      else if (k === 13 && cards[pos]) cards[pos].open();
+      else if (k !== 37 && k !== 39) return;
+    }
+    e.preventDefault();
+  });
+
+  // ================================================================ clock + lifecycle
+  var reportTimers = [];
+  function clock() {
+    var d = new Date();
+    $('clock').textContent = (d.getHours() % 12 || 12) + ':' + pad(d.getMinutes());
+    $('date').textContent = DAYS[d.getDay()] + ', ' + MONTHS[d.getMonth()] + ' ' + d.getDate();
+    shiftStep = (shiftStep + 1) % 4; // burn-in care: move everything a few pixels each minute
+    shiftX = (shiftStep === 1 || shiftStep === 2) ? 6 : 0; shiftY = shiftStep >= 2 ? 6 : 0;
+    $('scene').style.transform = 'translate(' + shiftX + 'px,' + shiftY + 'px)';
+  }
+  function clearTimers() {
+    clearInterval(clockTimer); clearInterval(statsTimer); clearInterval(skyTimer);
+    clockTimer = statsTimer = skyTimer = null;
+    while (reportTimers.length) clearTimeout(reportTimers.pop());
+  }
+  function wake() {
+    clearTimers();
+    clock(); clockTimer = setInterval(clock, 60000);
+    stats(); statsTimer = setInterval(stats, 10000);
+    skyColour(); placePlanets(); skyTimer = setInterval(function () { skyColour(); placePlanets(); }, 300000);
+    try { startSky(); } catch (e) { diag.startError = String(e.message).slice(0, 200); say('Sky: ' + e.message); }
+    reportTimers.push(setTimeout(report, 30000)); reportTimers.push(setTimeout(report, 120000));
+  }
+  function sleep() {
+    clearTimers();
+    stopSky();
+  }
+  var loadTimer = null;
+  function load() {
+    clearTimeout(loadTimer); loadTimer = null;
+    Glasshouse.catalogue(function (err, cat) {
+      if (err) { clearTimeout(loadTimer); loadTimer = setTimeout(load, 2000); return; }   // Glasshouse may still be starting
+      drawCards(cat);
+    });
+  }
+
+  placePlanets();
+  setupBodies();
+  var resizeTimer = null;
+  window.addEventListener('resize', function () { clearTimeout(resizeTimer); resizeTimer = setTimeout(function () { if (running) sizeCanvas(); }, 300); });
+
+  // For checking the page on a computer: add ?dbg to the address.
+  if (/[?&]dbg/.test(window.location.search)) {
+    window.__orrery = {
+      bodies: BODIES, perf: perf, diag: diag, report: report, setMode: setMode,
+      setLon: function (name, deg) { lon[name] = deg * RAD; },
+      shift: function (x, y) { shiftX = x; shiftY = y; $('scene').style.transform = 'translate(' + x + 'px,' + y + 'px)'; },
+      big: function (name, k) { var i; for (i = 0; i < BODIES.length; i++) if (BODIES[i].name === name) BODIES[i].size *= k; },
+      freeze: function (t) { frozen = true; tAnim = t; var k; for (k in fadeIn) if (fadeIn.hasOwnProperty(k)) fadeIn[k] = 1; if (glOK && running) draw(); },
+      state: function () { var k, n = 0; for (k in tex) if (tex.hasOwnProperty(k) && tex[k]) n++; return { mode: mode, cw: CW, ch: CH, upx: UPX, stars: starCount, starSrc: starSrc, tex: n, texReady: texReady, texFallback: texFallback, running: running, t: tAnim, glOK: glOK, fps: perf.fps, dps: perf.dps, drawMs: perf.draw, gpuMs: perf.gpu }; }
+    };
+  }
+
+  Glasshouse.onHome(function () { closeApps(); pos = 0; show(); say(''); });
+  Glasshouse.onChanged(load);
+  Glasshouse.onCovered(function (covered) {
+    if (covered) { sleep(); closeApps(); } else { wake(); load(); }
+  });
+  if (Glasshouse.isCovered && Glasshouse.isCovered()) sleep(); else wake();
+  load();
+})();
+</script>
+</body>
+</html>

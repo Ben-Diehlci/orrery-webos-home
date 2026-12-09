@@ -1,0 +1,42 @@
+Orrery 5 - credits for the images and star data shipped with this launcher
+==========================================================================
+
+All maps were shrunk (to 1024x512 or 512x256) and re-saved for this launcher.
+Other changes are noted per file. Nothing here is endorsed by the sources.
+
+NASA (credit requested; NASA material is generally not subject to copyright in the United States)
+- tex/earth.jpg      Blue Marble, land surface, ocean colour and sea ice (land_ocean_ice_2048.jpg).
+                     NASA Earth Observatory / NASA Goddard Space Flight Center. Image by Reto Stockli
+                     (land surface, shallow water, clouds), enhancements by Robert Simmon.
+                     https://science.nasa.gov/earth/earth-observatory/the-blue-marble-true-color-global-imagery-at-1km-resolution/
+- tex/earth_aux.png  Three layers in one file: red = city lights, green = water, blue = clouds.
+                     City lights taken from Black Marble 2016 (BlackMarble_2016_01deg.jpg), NASA Earth
+                     Observatory images by Joshua Stevens, using Suomi NPP VIIRS data from Miguel Roman,
+                     NASA GSFC. https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/
+                     Clouds from Blue Marble (cloud_combined_2048.jpg), Reto Stockli, NASA Earth Observatory.
+                     Water from the Solar System Scope Earth specular map (see below).
+- tex/moon.jpg       CGI Moon Kit colour map (lroc_color_poles_1k.jpg), NASA's Scientific Visualization
+                     Studio, from Lunar Reconnaissance Orbiter Camera data. Public domain.
+                     https://svs.gsfc.nasa.gov/4720
+- tex/jupiter.jpg    Cassini cylindrical map of Jupiter, PIA07782. NASA/JPL/Space Science Institute.
+                     https://science.nasa.gov/photojournal/cassinis-best-maps-of-jupiter-cylindrical-map/
+
+Solar System Scope - https://www.solarsystemscope.com/textures/
+Licence: Creative Commons Attribution 4.0 International, https://creativecommons.org/licenses/by/4.0/
+- tex/sun.jpg, tex/mercury.jpg, tex/venus.jpg (atmosphere), tex/mars.jpg, tex/saturn.jpg,
+  tex/uranus.jpg, tex/neptune.jpg: resized only.
+- tex/rings.png: made from the Saturn ring strip (2k_saturn_ring_alpha.png). Its transparency and
+  brightness are kept; the colour was replaced by a pale tan.
+- the green layer of tex/earth_aux.png: from the Earth specular map.
+
+Star data
+- stars.bin: positions, brightness and colour of the stars to magnitude 9 within 54 degrees of
+  the direction the camera looks, reduced from the AT-HYG catalogue v4.0 (subset to magnitude 10)
+  by David Nash (astronexus), https://codeberg.org/astronexus/athyg
+  Licence: Creative Commons Attribution-ShareAlike 4.0 International,
+  https://creativecommons.org/licenses/by-sa/4.0/ ; stars.bin is shared under the same licence.
+  AT-HYG combines Tycho-2 and Hipparcos (ESA), Gaia DR3 (ESA/Gaia/DPAC), the Yale Bright Star
+  Catalogue and the Gliese catalogue.
+
+Planet positions: JPL "Approximate Positions of the Planets" (E. M. Standish), Keplerian elements
+for 1800-2050.
