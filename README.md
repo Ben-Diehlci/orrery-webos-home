@@ -39,8 +39,10 @@ It draws in WebGL 1 and is written in ES5, so it runs on the TV's browser.
 You need a rooted TV with the Homebrew Channel and Glasshouse already set up. If you
 don't have that yet, start with the full writeup below.
 
-1. Download this theme: grab a release from the [Releases page](../../releases), or use
-   the green **Code** button above and choose **Download ZIP**.
+1. Download the upload-ready zip (`orrery-theme-share.zip`) from the
+   [latest release](../../releases/latest). (The green **Code** button's **Download ZIP**
+   also works, but it wraps everything in a folder; Glasshouse wants `index.html` at the
+   top of the zip, so the release asset is the easy choice.)
 2. Open the Glasshouse dashboard in a browser (`http://<your-tv-ip>:8080`) and sign in.
 3. In the **Home** section, upload the zip as a custom launcher.
 4. Enable the Home takeover, then press **Home** on the remote.
@@ -368,8 +370,8 @@ Glasshouse can put your own web page in place of LG Home (it bind-mounts over
 webOS 10.3.1. This part is optional, but it's the fun bit.
 
 **Want to use mine?** Orrery is the theme in this repo. Skip the build step below and go
-straight to Step 19, uploading the zip from the [Releases page](../../releases) or the
-green **Code** button's **Download ZIP**.
+straight to Step 19, uploading `orrery-theme-share.zip` from the
+[latest release](../../releases/latest).
 
 ### Step 18. Build your own page (optional)
 
