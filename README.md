@@ -435,7 +435,10 @@ Thanks to SlopBro ([throwaway96](https://github.com/throwaway96/slopbro)), the
 folks, and [Glasshouse](https://github.com/rorygallagher2024/glasshouse)
 (rorygallagher2024).
 
-The launcher code (`index.html`) is my own work. No warranty. Use on a TV you own.
+The launcher code (`index.html`) is my own work and is released under the
+[MIT License](LICENSE). That licence covers the code only. The bundled images and star
+data keep their own licences, listed above and in `CREDITS.txt`. No warranty. Use on a
+TV you own.
 
 ## Made with Claude Code
 
