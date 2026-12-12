@@ -16,9 +16,10 @@ This README has two halves:
 
 ## What the theme shows
 
-- **The real solar system.** Planet positions come from JPL's approximate orbital
-  elements, solved with Kepler's equation, plus the Moon. They are correct for the
-  current date.
+- **The real solar system.** Planet positions are calculated live from the TV's own
+  date and time, using JPL's approximate orbital elements solved with Kepler's
+  equation, plus the Moon. They refresh every 5 minutes, so the planets slowly move
+  along their real orbits.
 - **Real planet surfaces.** NASA Blue Marble Earth with clouds, ocean glint and
   night-side city lights; Jupiter from Cassini; the Moon from LRO; the other planets
   from Solar System Scope. Saturn's rings use a real brightness profile and cast
